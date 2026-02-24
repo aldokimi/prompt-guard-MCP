@@ -308,6 +308,146 @@ const HTML = `<!DOCTYPE html>
   @media (max-width: 768px) {
     .flow-arrow { transform: rotate(90deg); }
   }
+
+  .history-controls {
+    display: flex;
+    gap: 0.75rem;
+    padding: 1rem 2rem;
+    max-width: 1400px;
+    width: 100%;
+    margin: 0 auto;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .filter-btn {
+    padding: 0.4rem 1rem;
+    border-radius: 999px;
+    border: 1px solid #30363d;
+    background: #161b22;
+    color: #8b949e;
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .filter-btn.active {
+    background: #1f6feb33;
+    color: #58a6ff;
+    border-color: #58a6ff;
+  }
+
+  .filter-btn:hover { color: #c9d1d9; }
+
+  .btn-danger {
+    background: #da3633;
+    border-color: #f85149;
+    color: #fff;
+    margin-left: auto;
+  }
+
+  .btn-danger:hover { background: #f85149; }
+
+  .history-list {
+    padding: 0 2rem 2rem;
+    max-width: 1400px;
+    width: 100%;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+
+  .history-empty {
+    text-align: center;
+    color: #8b949e;
+    padding: 3rem 0;
+    font-size: 0.9rem;
+  }
+
+  .history-card {
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    transition: border-color 0.15s;
+  }
+
+  .history-card:hover { border-color: #484f58; }
+
+  .history-card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+
+  .history-action {
+    font-size: 0.7rem;
+    font-weight: 600;
+    padding: 0.15rem 0.6rem;
+    border-radius: 999px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .history-action.sanitize { background: #238636; color: #fff; }
+  .history-action.unsanitize { background: #1f6feb; color: #fff; }
+
+  .history-time {
+    font-size: 0.75rem;
+    color: #8b949e;
+    font-family: "SF Mono", "Fira Code", monospace;
+  }
+
+  .history-vault {
+    font-size: 0.7rem;
+    color: #56d364;
+    font-family: "SF Mono", "Fira Code", monospace;
+    margin-left: auto;
+  }
+
+  .history-texts {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  @media (max-width: 768px) {
+    .history-texts { grid-template-columns: 1fr; }
+  }
+
+  .history-text-block {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+  }
+
+  .history-text-label {
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: #8b949e;
+    letter-spacing: 0.05em;
+    font-weight: 600;
+  }
+
+  .history-text-value {
+    font-size: 0.8rem;
+    color: #c9d1d9;
+    font-family: "SF Mono", "Fira Code", monospace;
+    background: #0d1117;
+    border: 1px solid #21262d;
+    border-radius: 4px;
+    padding: 0.5rem;
+    max-height: 120px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+    line-height: 1.5;
+  }
 </style>
 </head>
 <body>
@@ -321,6 +461,7 @@ const HTML = `<!DOCTYPE html>
 <div class="tabs">
   <button class="tab-btn active" onclick="switchTab('sanitize')">Sanitize</button>
   <button class="tab-btn" onclick="switchTab('unsanitize')">Unsanitize</button>
+  <button class="tab-btn" onclick="switchTab('history')">History</button>
 </div>
 
 <!-- SANITIZE TAB -->
@@ -389,16 +530,38 @@ const HTML = `<!DOCTYPE html>
   <div class="detections" id="unsanitize-detections"></div>
 </div>
 
+<!-- HISTORY TAB -->
+<div class="tab-content" id="tab-history">
+  <div class="history-controls">
+    <button class="filter-btn active" onclick="filterHistory('all')">All</button>
+    <button class="filter-btn" onclick="filterHistory('sanitize')">Sanitize</button>
+    <button class="filter-btn" onclick="filterHistory('unsanitize')">Unsanitize</button>
+    <button class="btn-secondary" onclick="loadHistory()">Refresh</button>
+    <button class="btn-danger" onclick="clearHistory()">Clear History</button>
+  </div>
+  <div class="history-list" id="history-list">
+    <div class="history-empty">No history yet. Sanitize or unsanitize a prompt to get started.</div>
+  </div>
+</div>
+
 <div class="toast" id="toast">Copied to clipboard</div>
 
 <script>
 const vaultEntries = [];
 
+let currentFilter = "all";
+
 function switchTab(tab) {
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
   document.getElementById("tab-" + tab).classList.add("active");
-  document.querySelector('[onclick="switchTab(\\'' + tab + '\\')"]').classList.add("active");
+  const tabBtns = document.querySelectorAll(".tab-btn");
+  for (const btn of tabBtns) {
+    if (btn.getAttribute("onclick") === "switchTab('" + tab + "')") {
+      btn.classList.add("active");
+    }
+  }
+  if (tab === "history") loadHistory();
 }
 
 async function sanitize() {
@@ -608,6 +771,76 @@ document.getElementById("input").addEventListener("keydown", (e) => {
 document.getElementById("unsanitize-input").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") unsanitizeText();
 });
+
+async function loadHistory() {
+  const url = currentFilter === "all" ? "/api/history" : "/api/history?action=" + currentFilter;
+  try {
+    const res = await fetch(url);
+    const data = await res.json();
+    renderHistory(data.entries || []);
+  } catch (err) {
+    console.error("Failed to load history:", err);
+  }
+}
+
+async function clearHistory() {
+  if (!confirm("Clear all history?")) return;
+  try {
+    await fetch("/api/history", { method: "DELETE" });
+    renderHistory([]);
+  } catch (err) {
+    console.error("Failed to clear history:", err);
+  }
+}
+
+function filterHistory(filter) {
+  currentFilter = filter;
+  document.querySelectorAll(".filter-btn").forEach(b => b.classList.remove("active"));
+  const filterBtns = document.querySelectorAll(".filter-btn");
+  for (const btn of filterBtns) {
+    if (btn.getAttribute("onclick") === "filterHistory('" + filter + "')") {
+      btn.classList.add("active");
+    }
+  }
+  loadHistory();
+}
+
+function renderHistory(entries) {
+  const list = document.getElementById("history-list");
+  if (!entries.length) {
+    list.innerHTML = '<div class="history-empty">No history yet. Sanitize or unsanitize a prompt to get started.</div>';
+    return;
+  }
+
+  list.innerHTML = entries.map(e => {
+    const time = new Date(e.timestamp).toLocaleString();
+    const inputPreview = truncate(e.input, 300);
+    const outputPreview = truncate(e.output, 300);
+    const tags = (e.detections || []).map(d => {
+      const t = (d.type || "").toLowerCase();
+      return '<span class="tag tag-' + t + '">' + escapeHtml(d.placeholder || d.type) + '</span>';
+    }).join("");
+
+    return '<div class="history-card">'
+      + '<div class="history-card-header">'
+      + '<span class="history-action ' + e.action + '">' + e.action + '</span>'
+      + '<span class="history-time">' + escapeHtml(time) + '</span>'
+      + (e.detectionsCount > 0 ? '<span style="font-size:0.75rem;color:#8b949e">' + e.detectionsCount + ' detection(s)</span>' : '')
+      + (e.mappingId ? '<span class="history-vault">&#128274; ' + escapeHtml(e.mappingId.substring(0, 8)) + '...</span>' : '')
+      + '</div>'
+      + '<div class="history-texts">'
+      + '<div class="history-text-block"><span class="history-text-label">' + (e.action === "sanitize" ? "Original" : "AI Response") + '</span><div class="history-text-value">' + escapeHtml(inputPreview) + '</div></div>'
+      + '<div class="history-text-block"><span class="history-text-label">' + (e.action === "sanitize" ? "Sanitized" : "Restored") + '</span><div class="history-text-value">' + escapeHtml(outputPreview) + '</div></div>'
+      + '</div>'
+      + (tags ? '<div class="detection-bar">' + tags + '</div>' : '')
+      + '</div>';
+  }).join("");
+}
+
+function truncate(str, len) {
+  if (!str) return "";
+  return str.length > len ? str.substring(0, len) + "..." : str;
+}
 </script>
 
 </body>

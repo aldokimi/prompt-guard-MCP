@@ -3,6 +3,7 @@ import type { Pipeline } from "../pipeline/pipeline.js";
 import type { Mapper } from "../redactor/mapper.js";
 import { redact } from "../redactor/redactor.js";
 import { unsanitize } from "../redactor/unsanitize.js";
+import { History } from "../history/history.js";
 import type { EntityType } from "../types.js";
 import { serveWebUI } from "./ui.js";
 
@@ -19,7 +20,7 @@ function json(res: ServerResponse, status: number, data: unknown) {
   res.writeHead(status, {
     "Content-Type": "application/json",
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
   });
   res.end(JSON.stringify(data, null, 2));
@@ -28,13 +29,15 @@ function json(res: ServerResponse, status: number, data: unknown) {
 function cors(res: ServerResponse) {
   res.writeHead(204, {
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
   });
   res.end();
 }
 
 export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number) {
+  const history = new History();
+
   const server = createServer(async (req, res) => {
     try {
       if (req.method === "OPTIONS") {
@@ -55,6 +58,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         const spans = pipeline.detect(text);
 
         if (spans.length === 0) {
+          history.record("sanitize", text, text, []);
           json(res, 200, {
             sanitized: text,
             detectionsCount: 0,
@@ -66,15 +70,25 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         const mapping = mapper.createMapping(spans);
         const sanitized = redact(text, spans, mapping);
 
+        const detections = spans.map((s, i) => ({
+          type: s.entityType,
+          placeholder: mapping.entries[i]?.placeholder ?? "",
+          confidence: s.confidence,
+        }));
+
+        history.record(
+          "sanitize",
+          text,
+          sanitized,
+          detections.map((d) => ({ type: d.type, placeholder: d.placeholder })),
+          mapping.id,
+        );
+
         json(res, 200, {
           sanitized,
           mappingId: mapping.id,
           detectionsCount: spans.length,
-          detections: spans.map((s, i) => ({
-            type: s.entityType,
-            placeholder: mapping.entries[i]?.placeholder,
-            confidence: s.confidence,
-          })),
+          detections,
         });
         return;
       }
@@ -124,12 +138,36 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         }
 
         const result = unsanitize(text, mapping);
+
+        history.record(
+          "unsanitize",
+          text,
+          result.restored,
+          result.replacements.map((r) => ({ type: r.entityType as EntityType, placeholder: r.placeholder })),
+          mappingId,
+        );
+
         json(res, 200, result);
         return;
       }
 
+      if (url.pathname === "/api/history" && req.method === "GET") {
+        const action = url.searchParams.get("action");
+        const entries = action === "sanitize" || action === "unsanitize"
+          ? history.getByAction(action)
+          : history.getAll();
+        json(res, 200, { total: entries.length, entries });
+        return;
+      }
+
+      if (url.pathname === "/api/history" && req.method === "DELETE") {
+        history.clear();
+        json(res, 200, { message: "History cleared." });
+        return;
+      }
+
       if (url.pathname === "/api/health" && req.method === "GET") {
-        json(res, 200, { status: "ok", version: "0.1.0" });
+        json(res, 200, { status: "ok", version: "0.2.0" });
         return;
       }
 
@@ -150,6 +188,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
     console.log(`  API:         http://localhost:${port}/api/sanitize`);
     console.log(`               http://localhost:${port}/api/unsanitize`);
     console.log(`               http://localhost:${port}/api/scan`);
+    console.log(`               http://localhost:${port}/api/history`);
     console.log(`               http://localhost:${port}/api/health`);
   });
 
