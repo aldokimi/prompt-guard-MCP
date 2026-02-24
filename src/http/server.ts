@@ -2,12 +2,11 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFileSync, existsSync } from "node:fs";
 import { resolve, extname } from "node:path";
 import type { Pipeline } from "../pipeline/pipeline.js";
-import type { Mapper } from "../redactor/mapper.js";
 import { redact } from "../redactor/redactor.js";
 import { unsanitize } from "../redactor/unsanitize.js";
-import { History } from "../history/history.js";
 import type { EntityType, PromptGuardConfig } from "../types.js";
 import { serveWebUI } from "./ui.js";
+import { SessionManager } from "./session.js";
 
 const MIME_TYPES: Record<string, string> = {
   ".png": "image/png",
@@ -28,27 +27,29 @@ function parseBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-function json(res: ServerResponse, status: number, data: unknown) {
-  res.writeHead(status, {
-    "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": "*",
+function corsHeaders(req: IncomingMessage): Record<string, string> {
+  const origin = req.headers.origin ?? "*";
+  return {
+    "Access-Control-Allow-Origin": origin,
     "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type",
-  });
+    "Access-Control-Allow-Credentials": "true",
+  };
+}
+
+function json(res: ServerResponse, status: number, data: unknown, req: IncomingMessage) {
+  const headers = { "Content-Type": "application/json", ...corsHeaders(req) };
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data, null, 2));
 }
 
-function cors(res: ServerResponse) {
-  res.writeHead(204, {
-    "Access-Control-Allow-Origin": "*",
-    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
-  });
+function cors(res: ServerResponse, req: IncomingMessage) {
+  res.writeHead(204, corsHeaders(req));
   res.end();
 }
 
-export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number, config?: PromptGuardConfig) {
-  const history = new History();
+export function startHttpServer(pipeline: Pipeline, port: number, config?: PromptGuardConfig) {
+  const sessions = new SessionManager();
 
   const logoPath = config?.organizationProfileLogo
     ? resolve(process.cwd(), config.organizationProfileLogo)
@@ -58,33 +59,34 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
   const server = createServer(async (req, res) => {
     try {
       if (req.method === "OPTIONS") {
-        cors(res);
+        cors(res, req);
         return;
       }
 
       const url = new URL(req.url ?? "/", `http://localhost:${port}`);
 
       if (url.pathname === "/api/sanitize" && req.method === "POST") {
+        const session = sessions.getOrCreate(req, res);
         const body = JSON.parse(await parseBody(req));
         const text = body.text;
         if (typeof text !== "string") {
-          json(res, 400, { error: "Missing required field: text" });
+          json(res, 400, { error: "Missing required field: text" }, req);
           return;
         }
 
         const spans = pipeline.detect(text);
 
         if (spans.length === 0) {
-          history.record("sanitize", text, text, []);
+          session.history.record("sanitize", text, text, []);
           json(res, 200, {
             sanitized: text,
             detectionsCount: 0,
             message: "No sensitive data detected.",
-          });
+          }, req);
           return;
         }
 
-        const mapping = mapper.createMapping(spans);
+        const mapping = session.mapper.createMapping(spans);
         const sanitized = redact(text, spans, mapping);
 
         const detections = spans.map((s, i) => ({
@@ -93,7 +95,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
           confidence: s.confidence,
         }));
 
-        history.record(
+        session.history.record(
           "sanitize",
           text,
           sanitized,
@@ -111,7 +113,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
           mappingId: mapping.id,
           detectionsCount: spans.length,
           detections,
-        });
+        }, req);
         return;
       }
 
@@ -119,7 +121,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         const body = JSON.parse(await parseBody(req));
         const text = body.text;
         if (typeof text !== "string") {
-          json(res, 400, { error: "Missing required field: text" });
+          json(res, 400, { error: "Missing required field: text" }, req);
           return;
         }
 
@@ -139,29 +141,30 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
             confidence: s.confidence,
             source: s.source,
           })),
-        });
+        }, req);
         return;
       }
 
       if (url.pathname === "/api/unsanitize" && req.method === "POST") {
+        const session = sessions.getOrCreate(req, res);
         const body = JSON.parse(await parseBody(req));
         const { text, mappingId } = body;
         if (typeof text !== "string" || typeof mappingId !== "string") {
-          json(res, 400, { error: "Missing required fields: text, mappingId" });
+          json(res, 400, { error: "Missing required fields: text, mappingId" }, req);
           return;
         }
 
-        const mapping = mapper.getMapping(mappingId);
+        const mapping = session.mapper.getMapping(mappingId);
         if (!mapping) {
           json(res, 404, {
             error: "Mapping not found or expired. The vault entry may have been evicted.",
-          });
+          }, req);
           return;
         }
 
         const result = unsanitize(text, mapping);
 
-        history.record(
+        session.history.record(
           "unsanitize",
           text,
           result.restored,
@@ -174,39 +177,46 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
           })),
         );
 
-        json(res, 200, result);
+        json(res, 200, result, req);
         return;
       }
 
       if (url.pathname === "/api/history" && req.method === "GET") {
+        const session = sessions.getOrCreate(req, res);
         const action = url.searchParams.get("action");
         const entries = action === "sanitize" || action === "unsanitize"
-          ? history.getByAction(action)
-          : history.getAll();
-        json(res, 200, { total: entries.length, entries });
+          ? session.history.getByAction(action)
+          : session.history.getAll();
+        json(res, 200, { total: entries.length, entries }, req);
         return;
       }
 
       if (url.pathname === "/api/history" && req.method === "DELETE") {
-        history.clear();
-        json(res, 200, { message: "History cleared." });
+        const session = sessions.getOrCreate(req, res);
+        session.history.clear();
+        json(res, 200, { message: "History cleared." }, req);
         return;
       }
 
       const historyDeleteMatch = url.pathname.match(/^\/api\/history\/(\d+)$/);
       if (historyDeleteMatch && req.method === "DELETE") {
+        const session = sessions.getOrCreate(req, res);
         const id = parseInt(historyDeleteMatch[1], 10);
-        const deleted = history.deleteById(id);
+        const deleted = session.history.deleteById(id);
         if (deleted) {
-          json(res, 200, { message: "Entry deleted.", id });
+          json(res, 200, { message: "Entry deleted.", id }, req);
         } else {
-          json(res, 404, { error: "History entry not found." });
+          json(res, 404, { error: "History entry not found." }, req);
         }
         return;
       }
 
       if (url.pathname === "/api/health" && req.method === "GET") {
-        json(res, 200, { status: "ok", version: "0.2.0" });
+        json(res, 200, {
+          status: "ok",
+          version: "0.2.0",
+          activeSessions: sessions.activeSessions,
+        }, req);
         return;
       }
 
@@ -227,9 +237,9 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         return;
       }
 
-      json(res, 404, { error: "Not found" });
+      json(res, 404, { error: "Not found" }, req);
     } catch (err: any) {
-      json(res, 500, { error: err.message ?? "Internal server error" });
+      json(res, 500, { error: err.message ?? "Internal server error" }, req);
     }
   });
 

@@ -18,11 +18,11 @@ const port = portFlag !== -1 && args[portFlag + 1] ? parseInt(args[portFlag + 1]
 
 const config = loadConfig();
 const pipeline = new Pipeline(config);
-const mapper = new Mapper();
 
 if (mode === "http") {
-  startHttpServer(pipeline, mapper, port, config);
+  startHttpServer(pipeline, port, config);
 } else {
+  const mapper = new Mapper();
   const server = new McpServer({
     name: "prompt-guard",
     version: "0.1.0",

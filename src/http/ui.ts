@@ -50,6 +50,23 @@ const HTML = `<!DOCTYPE html>
     font-weight: 500;
   }
 
+  .session-info {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.72rem;
+    color: #8b949e;
+  }
+
+  .session-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #3fb950;
+    display: inline-block;
+  }
+
   .subtitle {
     font-size: 0.85rem;
     color: #8b949e;
@@ -527,6 +544,7 @@ const HTML = `<!DOCTYPE html>
   <!-- ORG_LOGO_SLOT -->
   <h1>PromptGuard</h1>
   <span class="badge">v0.2.0</span>
+  <span class="session-info"><span class="session-dot"></span> Private session</span>
 </header>
 <p class="subtitle">Sanitize sensitive data before sending prompts to AI tools, then restore original data in the response.</p>
 
