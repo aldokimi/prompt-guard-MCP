@@ -1,0 +1,30 @@
+# PromptGuard Configuration
+# Place this file as prompt-guard.yaml in your project root,
+# .config/prompt-guard.yaml, or ~/.config/prompt-guard/prompt-guard.yaml
+
+# Which detectors to enable (all enabled by default)
+enabledDetectors:
+  - email
+  - phone
+  - ssn
+  - creditCard
+  - apiKey
+  - ipAddress
+  - url
+  - ner
+
+# Custom regex rules for company-specific patterns
+customRules: []
+  # Example:
+  # - name: "Internal Project Code"
+  #   pattern: "PRJ-\\d{4,6}"
+  #   entityType: CUSTOM
+  # - name: "Employee ID"
+  #   pattern: "EMP[A-Z]\\d{6}"
+  #   entityType: CUSTOM
+
+# Values to never redact (case-insensitive)
+allowlist: []
+  # Example:
+  # - "John Doe"
+  # - "Acme Corp"

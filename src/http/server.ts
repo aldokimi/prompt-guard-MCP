@@ -1,0 +1,134 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import type { Pipeline } from "../pipeline/pipeline.js";
+import type { Mapper } from "../redactor/mapper.js";
+import { redact } from "../redactor/redactor.js";
+import type { EntityType } from "../types.js";
+import { serveWebUI } from "./ui.js";
+
+function parseBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (chunk: Buffer) => chunks.push(chunk));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf-8")));
+    req.on("error", reject);
+  });
+}
+
+function json(res: ServerResponse, status: number, data: unknown) {
+  res.writeHead(status, {
+    "Content-Type": "application/json",
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+  });
+  res.end(JSON.stringify(data, null, 2));
+}
+
+function cors(res: ServerResponse) {
+  res.writeHead(204, {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+  });
+  res.end();
+}
+
+export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number) {
+  const server = createServer(async (req, res) => {
+    try {
+      if (req.method === "OPTIONS") {
+        cors(res);
+        return;
+      }
+
+      const url = new URL(req.url ?? "/", `http://localhost:${port}`);
+
+      if (url.pathname === "/api/sanitize" && req.method === "POST") {
+        const body = JSON.parse(await parseBody(req));
+        const text = body.text;
+        if (typeof text !== "string") {
+          json(res, 400, { error: "Missing required field: text" });
+          return;
+        }
+
+        const spans = pipeline.detect(text);
+
+        if (spans.length === 0) {
+          json(res, 200, {
+            sanitized: text,
+            detectionsCount: 0,
+            message: "No sensitive data detected.",
+          });
+          return;
+        }
+
+        const mapping = mapper.createMapping(spans);
+        const sanitized = redact(text, spans, mapping);
+
+        json(res, 200, {
+          sanitized,
+          mappingId: mapping.id,
+          detectionsCount: spans.length,
+          detections: spans.map((s, i) => ({
+            type: s.entityType,
+            placeholder: mapping.entries[i]?.placeholder,
+            confidence: s.confidence,
+          })),
+        });
+        return;
+      }
+
+      if (url.pathname === "/api/scan" && req.method === "POST") {
+        const body = JSON.parse(await parseBody(req));
+        const text = body.text;
+        if (typeof text !== "string") {
+          json(res, 400, { error: "Missing required field: text" });
+          return;
+        }
+
+        const spans = pipeline.detect(text);
+        const summary: Partial<Record<EntityType, number>> = {};
+        for (const span of spans) {
+          summary[span.entityType] = (summary[span.entityType] ?? 0) + 1;
+        }
+
+        json(res, 200, {
+          totalDetections: spans.length,
+          summary,
+          detections: spans.map((s) => ({
+            type: s.entityType,
+            text: s.text,
+            position: { start: s.start, end: s.end },
+            confidence: s.confidence,
+            source: s.source,
+          })),
+        });
+        return;
+      }
+
+      if (url.pathname === "/api/health" && req.method === "GET") {
+        json(res, 200, { status: "ok", version: "0.1.0" });
+        return;
+      }
+
+      if (url.pathname === "/" || url.pathname === "/index.html") {
+        serveWebUI(res);
+        return;
+      }
+
+      json(res, 404, { error: "Not found" });
+    } catch (err: any) {
+      json(res, 500, { error: err.message ?? "Internal server error" });
+    }
+  });
+
+  server.listen(port, () => {
+    console.log(`PromptGuard HTTP server running at http://localhost:${port}`);
+    console.log(`  Web UI:      http://localhost:${port}/`);
+    console.log(`  API:         http://localhost:${port}/api/sanitize`);
+    console.log(`               http://localhost:${port}/api/scan`);
+    console.log(`               http://localhost:${port}/api/health`);
+  });
+
+  return server;
+}
