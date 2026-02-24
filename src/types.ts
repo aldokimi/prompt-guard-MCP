@@ -48,4 +48,5 @@ export interface PromptGuardConfig {
   enabledDetectors: string[];
   customRules: CustomRule[];
   allowlist: string[];
+  organizationProfileLogo?: string;
 }

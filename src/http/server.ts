@@ -1,11 +1,23 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { resolve, extname } from "node:path";
 import type { Pipeline } from "../pipeline/pipeline.js";
 import type { Mapper } from "../redactor/mapper.js";
 import { redact } from "../redactor/redactor.js";
 import { unsanitize } from "../redactor/unsanitize.js";
 import { History } from "../history/history.js";
-import type { EntityType } from "../types.js";
+import type { EntityType, PromptGuardConfig } from "../types.js";
 import { serveWebUI } from "./ui.js";
+
+const MIME_TYPES: Record<string, string> = {
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".svg": "image/svg+xml",
+  ".gif": "image/gif",
+  ".webp": "image/webp",
+  ".ico": "image/x-icon",
+};
 
 function parseBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -35,8 +47,13 @@ function cors(res: ServerResponse) {
   res.end();
 }
 
-export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number) {
+export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number, config?: PromptGuardConfig) {
   const history = new History();
+
+  const logoPath = config?.organizationProfileLogo
+    ? resolve(process.cwd(), config.organizationProfileLogo)
+    : null;
+  const hasLogo = logoPath !== null && existsSync(logoPath);
 
   const server = createServer(async (req, res) => {
     try {
@@ -193,8 +210,20 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         return;
       }
 
+      if (url.pathname === "/org-logo" && hasLogo && req.method === "GET") {
+        const ext = extname(logoPath!).toLowerCase();
+        const mime = MIME_TYPES[ext] ?? "application/octet-stream";
+        const data = readFileSync(logoPath!);
+        res.writeHead(200, {
+          "Content-Type": mime,
+          "Cache-Control": "public, max-age=3600",
+        });
+        res.end(data);
+        return;
+      }
+
       if (url.pathname === "/" || url.pathname === "/index.html") {
-        serveWebUI(res);
+        serveWebUI(res, hasLogo);
         return;
       }
 

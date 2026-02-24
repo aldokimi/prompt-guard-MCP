@@ -21,7 +21,7 @@ const pipeline = new Pipeline(config);
 const mapper = new Mapper();
 
 if (mode === "http") {
-  startHttpServer(pipeline, mapper, port);
+  startHttpServer(pipeline, mapper, port, config);
 } else {
   const server = new McpServer({
     name: "prompt-guard",

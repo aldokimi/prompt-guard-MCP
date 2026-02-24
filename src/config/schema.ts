@@ -16,4 +16,5 @@ export const ConfigFileSchema = z.object({
   ]),
   customRules: z.array(CustomRuleSchema).default([]),
   allowlist: z.array(z.string()).default([]),
+  organizationProfileLogo: z.string().optional(),
 });

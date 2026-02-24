@@ -27,6 +27,20 @@ const HTML = `<!DOCTYPE html>
   }
 
   header h1 { font-size: 1.4rem; font-weight: 600; }
+
+  .org-logo {
+    height: 32px;
+    width: auto;
+    object-fit: contain;
+    border-radius: 4px;
+  }
+
+  .logo-divider {
+    width: 1px;
+    height: 24px;
+    background: #30363d;
+  }
+
   header .badge {
     font-size: 0.7rem;
     padding: 0.15rem 0.5rem;
@@ -510,6 +524,7 @@ const HTML = `<!DOCTYPE html>
 <body>
 
 <header>
+  <!-- ORG_LOGO_SLOT -->
   <h1>PromptGuard</h1>
   <span class="badge">v0.2.0</span>
 </header>
@@ -973,10 +988,15 @@ function truncate(str, len) {
 </body>
 </html>`;
 
-export function serveWebUI(res: import("node:http").ServerResponse) {
+export function serveWebUI(res: import("node:http").ServerResponse, hasOrgLogo = false) {
+  const logoHtml = hasOrgLogo
+    ? '<img src="/org-logo" alt="Organization Logo" class="org-logo" /><div class="logo-divider"></div>'
+    : "";
+  const rendered = HTML.replace("<!-- ORG_LOGO_SLOT -->", logoHtml);
+
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
     "Cache-Control": "no-cache",
   });
-  res.end(HTML);
+  res.end(rendered);
 }

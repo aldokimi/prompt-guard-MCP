@@ -29,3 +29,7 @@ allowlist: []
   # Example:
   # - "John Doe"
   # - "Acme Corp"
+
+# Organization logo displayed next to PromptGuard in the Web UI header.
+# Provide an absolute or relative path to an image file (PNG, SVG, JPG).
+# organizationProfileLogo: "/path/to/your/company-logo.png"
