@@ -16,6 +16,13 @@ const KEY_PATTERNS: KeyPattern[] = [
   { name: "Slack Token", regex: /\bxox[bporas]-[A-Za-z0-9-]+\b/g, confidence: 0.95 },
   { name: "Generic Secret", regex: /\b(?:api[_-]?key|api[_-]?secret|access[_-]?token|secret[_-]?key|private[_-]?key)\s*[:=]\s*["']?([A-Za-z0-9_\-/.+=]{16,})["']?/gi, confidence: 0.85 },
   { name: "Bearer Token", regex: /\bBearer\s+[A-Za-z0-9_\-/.+=]{20,}\b/g, confidence: 0.9 },
+  { name: "Azure Key", regex: /\b[A-Za-z0-9+/]{86}==/g, confidence: 0.85 },
+  { name: "Google API Key", regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, confidence: 0.97 },
+  { name: "Heroku API Key", regex: /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, confidence: 0.5 },
+  { name: "npm Token", regex: /\bnpm_[A-Za-z0-9]{36}\b/g, confidence: 0.97 },
+  { name: "PyPI Token", regex: /\bpypi-[A-Za-z0-9_-]{50,}\b/g, confidence: 0.97 },
+  { name: "SendGrid Key", regex: /\bSG\.[A-Za-z0-9_-]{22}\.[A-Za-z0-9_-]{43}\b/g, confidence: 0.97 },
+  { name: "Twilio Key", regex: /\bSK[0-9a-fA-F]{32}\b/g, confidence: 0.90 },
 ];
 
 function shannonEntropy(s: string): number {
@@ -42,10 +49,15 @@ export class ApiKeyDetector implements Detector {
       for (const match of text.matchAll(regex)) {
         const raw = match[0];
 
-        // For generic patterns, require high entropy to reduce false positives
         if (pattern.name === "AWS Secret Key" || pattern.name === "Generic Secret") {
           const target = match[1] ?? raw;
           if (shannonEntropy(target) < 3.5) continue;
+        }
+        if (pattern.name === "Azure Key") {
+          if (shannonEntropy(raw) < 4.0) continue;
+        }
+        if (pattern.name === "Heroku API Key") {
+          if (shannonEntropy(raw) < 3.0) continue;
         }
 
         spans.push({

@@ -9,6 +9,7 @@ enabledDetectors:
   - ssn
   - creditCard
   - apiKey
+  - credential
   - ipAddress
   - url
   - ner
