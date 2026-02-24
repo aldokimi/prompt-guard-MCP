@@ -112,16 +112,40 @@ Add to `claude_desktop_config.json`:
 }
 ```
 
-### ChatGPT / Gemini / Any AI Tool
+### ChatGPT / Gemini / Claude (Browser Extension)
 
-Start the HTTP server and use the web UI or REST API:
+The browser extension adds a shield button directly into the AI tool's input box. One click sanitizes your prompt in-place before sending.
+
+```bash
+# 1. Start the PromptGuard HTTP server
+npm run start:http
+
+# 2. Build the extension
+cd browser-extension
+npm install && npm run build
+
+# 3. Load in Chrome:
+#    - Go to chrome://extensions
+#    - Enable "Developer mode"
+#    - Click "Load unpacked" → select the browser-extension/dist/ folder
+
+# 4. Load in Firefox:
+#    - Go to about:debugging#/runtime/this-firefox
+#    - Click "Load Temporary Add-on" → select browser-extension/dist/manifest.json
+```
+
+Click the PromptGuard extension icon to configure the server URL and enable/disable per-site.
+
+### Any AI Tool (Web UI / REST API)
+
+For tools without a browser extension adapter, use the web UI or REST API:
 
 ```bash
 npm run start:http
 # Open http://localhost:3420
 ```
 
-Workflow: paste your prompt in the web UI, click **Sanitize**, then copy the clean version into ChatGPT, Gemini, or any tool.
+Workflow: paste your prompt in the web UI, click **Sanitize**, then copy the clean version into any AI tool.
 
 For programmatic integrations, call the API directly:
 
@@ -231,6 +255,23 @@ npm run build
 ## Architecture
 
 ```
+browser-extension/                # Chrome + Firefox extension (Manifest V3)
+  manifest.json
+  src/
+    content/                      # Content script injected into AI sites
+      index.ts                    # MutationObserver + button injection
+      button.ts                   # Shield button + badge + toast UI
+      sites/
+        adapter.ts                # SiteAdapter interface
+        chatgpt.ts, gemini.ts, claude.ts, generic.ts
+        registry.ts               # Hostname -> adapter mapping
+    background/
+      service-worker.ts           # Proxies API calls from content script
+    popup/
+      popup.html, popup.ts        # Settings UI (server URL, site toggles)
+    shared/
+      api.ts, storage.ts, types.ts
+
 src/
   index.ts                    # Entry point (--mode stdio | http)
   types.ts                    # Shared type definitions

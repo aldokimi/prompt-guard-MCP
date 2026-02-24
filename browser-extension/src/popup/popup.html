@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="header">
+    <h1>PromptGuard</h1>
+    <span class="version">v0.1.0</span>
+  </div>
+
+  <div class="status" id="status">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">Checking...</span>
+  </div>
+
+  <div class="section">
+    <label class="label" for="serverUrl">Server URL</label>
+    <input type="text" id="serverUrl" placeholder="http://localhost:3420">
+  </div>
+
+  <div class="section">
+    <div class="label">Enabled Sites</div>
+    <label class="toggle"><input type="checkbox" id="site-chatgpt" checked><span>ChatGPT</span></label>
+    <label class="toggle"><input type="checkbox" id="site-gemini" checked><span>Gemini</span></label>
+    <label class="toggle"><input type="checkbox" id="site-claude" checked><span>Claude</span></label>
+    <label class="toggle"><input type="checkbox" id="site-generic"><span>Other sites (generic)</span></label>
+  </div>
+
+  <button class="save-btn" id="saveBtn">Save</button>
+
+  <script src="popup.js"></script>
+</body>
+</html>
