@@ -5,7 +5,8 @@
   "description": "Browser extension that sanitizes sensitive data before sending prompts to AI tools",
   "scripts": {
     "build": "node esbuild.config.mjs",
-    "watch": "node esbuild.config.mjs --watch"
+    "watch": "node esbuild.config.mjs --watch",
+    "package": "node esbuild.config.mjs && node package.mjs"
   },
   "devDependencies": {
     "@types/chrome": "^0.1.37",
