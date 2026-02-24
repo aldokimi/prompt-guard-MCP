@@ -18,7 +18,7 @@ This guide covers the architecture, development workflow, and how to contribute 
 
 ## Architecture
 
-PromptGuard has three components:
+PromptGuard has four main layers:
 
 ```
                     ┌──────────────────────────┐
@@ -31,25 +31,38 @@ PromptGuard has three components:
                     │    (src/index.ts)          │
                     └───────────┬──────────────┘
                                 │
-              ┌─────────────────▼─────────────────┐
-              │         Detection Pipeline         │
-              │                                    │
-              │  ┌─────────┐  ┌─────────┐         │
-              │  │  Rules   │  │   NER   │         │
-              │  │ Detectors│  │Detector │         │
-              │  └────┬─────┘  └────┬────┘         │
-              │       └──────┬──────┘              │
-              │         Aggregator                  │
-              │              │                      │
-              │         Redactor                    │
-              └─────────────────────────────────────┘
+        ┌───────────────────────▼───────────────────────┐
+        │              Core Engine                       │
+        │                                                │
+        │  ┌─────────┐  ┌─────────┐  ┌────────────┐    │
+        │  │  Rules   │  │  Cred   │  │    NER     │    │
+        │  │ Detectors│  │Detector │  │  Detector  │    │
+        │  └────┬─────┘  └────┬────┘  └─────┬──────┘    │
+        │       └──────┬──────┴─────────────┘            │
+        │         Aggregator                              │
+        │              │                                  │
+        │         Redactor ──▶ Mapper ──▶ Vault           │
+        │              │                   (AES-256-GCM)  │
+        │         Unsanitizer                             │
+        └───────────────────────────────────────────────┘
+                                │
+        ┌───────────────────────▼───────────────────────┐
+        │            Session Layer (HTTP only)            │
+        │                                                │
+        │  SessionManager ──▶ per-user History + Mapper  │
+        │  (cookie-based, TTL eviction)                  │
+        └────────────────────────────────────────────────┘
 ```
 
-1. **Server layer** (`src/index.ts`): Entry point supporting two modes -- `stdio` (MCP) and `http` (REST API + Web UI). Both modes share the same Pipeline and Mapper instances.
+1. **Server layer** (`src/index.ts`): Entry point supporting two modes -- `stdio` (MCP) and `http` (REST API + Web UI). In HTTP mode, each user gets an isolated session with its own Mapper and History. In MCP mode, a single Mapper is shared (single-user by nature).
 
 2. **Detection pipeline** (`src/pipeline/`): A chain of detectors that each scan input text and return annotated spans. The aggregator merges overlapping spans, and the redactor replaces them with placeholders.
 
-3. **Browser extension** (`browser-extension/`): A Manifest V3 extension that injects a sanitize button into AI tools and communicates with the HTTP server via a service worker.
+3. **Vault and Mapper** (`src/vault/`, `src/redactor/mapper.ts`): The Mapper stores placeholder-to-original mappings. All original values are encrypted at rest using AES-256-GCM via the Vault. Decryption happens only during unsanitize operations.
+
+4. **Session Manager** (`src/http/session.ts`): In HTTP mode, assigns each browser a private session via an HttpOnly cookie. Each session holds its own Mapper (vault) and History. Sessions expire after 4 hours of inactivity and are capped at 500 concurrent sessions.
+
+5. **Browser extension** (`browser-extension/`): A Manifest V3 extension that injects a sanitize button into AI tools and communicates with the HTTP server via a service worker.
 
 ---
 
@@ -81,9 +94,11 @@ src/
   tools/
     sanitize.ts                 # MCP sanitize tool
     scan.ts                     # MCP scan tool
+    unsanitize.ts               # MCP unsanitize tool
   http/
     server.ts                   # HTTP server + REST API
     ui.ts                       # Embedded Web UI (single HTML page)
+    session.ts                  # Session manager (cookie-based isolation)
   pipeline/
     detector.ts                 # Detector interface
     aggregator.ts               # Span merging + allowlist filtering
@@ -94,14 +109,20 @@ src/
       ssn.ts                    # SSN detector
       creditCard.ts             # Credit card detector (Luhn)
       apiKey.ts                 # API key / secret detector (entropy)
+      credential.ts             # Credential detector (passwords, JWTs, connection strings)
       ipAddress.ts              # IP address detector
       url.ts                    # Internal URL detector
       custom.ts                 # Custom regex rules from config
     ner/
       compromise.ts             # NLP entity detector (names, orgs, places)
   redactor/
-    redactor.ts                 # Replaces spans with placeholders
-    mapper.ts                   # Stores placeholder-to-original mappings
+    redactor.ts                 # Replaces spans with placeholders + appends AI instruction
+    mapper.ts                   # Stores placeholder-to-original mappings (encrypted via Vault)
+    unsanitize.ts               # Replaces placeholders with originals for AI response restoration
+  vault/
+    vault.ts                    # AES-256-GCM encryption/decryption for sensitive data at rest
+  history/
+    history.ts                  # Operation history store (sanitize/unsanitize records + vault snapshots)
   config/
     schema.ts                   # Zod config validation
     loader.ts                   # YAML/JSON config loader
@@ -150,7 +171,41 @@ browser-extension/
 
 4. **Aggregation** sorts spans by position and merges overlapping ones. When two spans overlap, the merged result keeps the widest boundaries and the metadata from the highest-confidence detection.
 
-5. **Redaction** replaces each span with a typed placeholder (`[EMAIL_1]`, `[PERSON_2]`, etc.) and stores the mapping in the Mapper for future re-hydration.
+5. **Redaction** replaces each span with a typed placeholder (`[EMAIL_1]`, `[PERSON_2]`, etc.) and stores the mapping in the session's Mapper. An instruction is appended to the output telling the AI to preserve placeholders.
+
+6. **Vault encryption** -- the Mapper encrypts original values using AES-256-GCM before storing them. Decryption only occurs during unsanitize.
+
+7. **Unsanitize** -- when the AI responds, the user submits the response text with the `mappingId`. The Unsanitizer decrypts the vault, replaces each placeholder with its original value, and returns the restored text.
+
+### NLP Detection (NER)
+
+The NER detector (`src/pipeline/ner/compromise.ts`) uses [compromise](https://github.com/spencermountain/compromise), a lightweight NLP library that runs entirely in-process -- no external API calls, no data leaves the machine.
+
+**How it works:**
+
+1. The input text is parsed into a compromise document, which tokenizes and applies part-of-speech tagging using a built-in English lexicon and grammar rules.
+
+2. Three entity types are queried using compromise's match syntax:
+
+   | Tag | Entity Type | Confidence | Examples |
+   |-----|-------------|------------|----------|
+   | `#Person+` | `PERSON` | 0.80 | "John Smith", "Dr. Ramirez" |
+   | `#Organization+` | `ORGANIZATION` | 0.75 | "Goldman Sachs", "Microsoft" |
+   | `#Place+` | `LOCATION` | 0.70 | "New York", "California" |
+
+3. **False positive suppression** -- several filters prevent common misclassifications:
+   - Single lowercase words are ignored (e.g., "john" alone won't trigger, but "John" will)
+   - A ~150-term suppression list filters out tech acronyms and abbreviations that compromise frequently misidentifies as organizations (e.g., API, AWS, JWT, HTTP, DNS, CEO, SSN, etc.)
+   - Any 2-4 character all-uppercase word is automatically suppressed for organizations, since these are almost always acronyms rather than company names
+
+4. **Duplicate handling** -- a `usedOffsets` set tracks positions already assigned to spans, so when the same name appears multiple times in the text, each occurrence gets its own correctly positioned span.
+
+**Trade-offs:**
+
+- **Pros**: Fast, fully offline/private, zero network calls, no API keys needed, works well for common Western names and well-known organizations
+- **Cons**: Less accurate than cloud-based NER models (GPT, Google NLP, spaCy transformers), limited language support (English-focused), may miss uncommon names or non-standard formatting
+
+Confidence scores reflect this -- NER results are scored lower (0.7-0.8) than regex-based detectors (0.85-0.98) since NLP is inherently more heuristic.
 
 ---
 
@@ -216,18 +271,15 @@ To support a new AI tool in the browser extension:
      readonly name = "newsite";
 
      findInputContainer(): HTMLElement | null {
-       // Return the container element around the input
        return document.querySelector(".chat-input-wrapper");
      }
 
      getText(): string {
-       // Read current text from the input
        const el = document.querySelector("textarea.chat-input");
        return (el as HTMLTextAreaElement)?.value ?? "";
      }
 
      setText(text: string): void {
-       // Write sanitized text back, dispatching events for framework reactivity
        const el = document.querySelector("textarea.chat-input") as HTMLTextAreaElement;
        if (!el) return;
        const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set;
@@ -236,7 +288,6 @@ To support a new AI tool in the browser extension:
      }
 
      getButtonAnchor(): HTMLElement | null {
-       // Return the element to insert the shield button next to
        return document.querySelector(".send-button")?.parentElement ?? null;
      }
    }
@@ -281,9 +332,14 @@ npx tsc --noEmit
 
 The test suite covers:
 - All rule-based detectors (positive matches, edge cases, validation)
+- Credential detector (passwords, connection strings, JWTs, private keys, value-only redaction)
+- NER detector (entity recognition, organization false positive suppression)
 - Aggregator span merging and overlap resolution
-- Redactor placeholder replacement
-- Mapper CRUD and placeholder numbering
+- Redactor placeholder replacement and AI instruction appending
+- Mapper CRUD, placeholder numbering, and vault encryption/decryption
+- Vault AES-256-GCM encryption, unique IV generation, and tamper detection
+- Unsanitize placeholder restoration
+- History recording, filtering, deletion, vault snapshots, and max entry limits
 - Pipeline integration (multi-entity detection, config filtering, custom rules)
 
 ---
@@ -322,3 +378,4 @@ docker build -t prompt-guard .
 - Use confidence scores honestly (high for precise patterns, lower for heuristic matches)
 - Site adapters should be resilient to DOM changes (use multiple fallback selectors)
 - Don't add dependencies without justification
+- Session-scoped data must never leak between users
