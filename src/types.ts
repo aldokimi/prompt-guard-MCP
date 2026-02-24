@@ -13,6 +13,8 @@ export type EntityType =
   | "SSN"
   | "CREDIT_CARD"
   | "API_KEY"
+  | "PASSWORD"
+  | "CREDENTIAL"
   | "IP_ADDRESS"
   | "URL"
   | "PERSON"
@@ -46,4 +48,5 @@ export interface PromptGuardConfig {
   enabledDetectors: string[];
   customRules: CustomRule[];
   allowlist: string[];
+  organizationProfileLogo?: string;
 }

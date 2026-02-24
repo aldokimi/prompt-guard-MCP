@@ -8,6 +8,7 @@ import { CreditCardDetector } from "./rules/creditCard.js";
 import { ApiKeyDetector } from "./rules/apiKey.js";
 import { IpAddressDetector } from "./rules/ipAddress.js";
 import { UrlDetector } from "./rules/url.js";
+import { CredentialDetector } from "./rules/credential.js";
 import { CustomRuleDetector } from "./rules/custom.js";
 import { CompromiseDetector } from "./ner/compromise.js";
 
@@ -17,6 +18,7 @@ const DETECTOR_REGISTRY: Record<string, () => Detector> = {
   ssn: () => new SSNDetector(),
   creditCard: () => new CreditCardDetector(),
   apiKey: () => new ApiKeyDetector(),
+  credential: () => new CredentialDetector(),
   ipAddress: () => new IpAddressDetector(),
   url: () => new UrlDetector(),
   ner: () => new CompromiseDetector(),
