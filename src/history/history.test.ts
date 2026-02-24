@@ -109,4 +109,46 @@ describe("History", () => {
     expect(e2.id).toBe(2);
     expect(e3.id).toBe(3);
   });
+
+  it("stores vault snapshots with entries", () => {
+    const history = new History();
+    const vault = [
+      { placeholder: "[PERSON_1]", entityType: "PERSON" as const, original: "John" },
+      { placeholder: "[EMAIL_1]", entityType: "EMAIL" as const, original: "john@test.com" },
+    ];
+
+    const entry = history.record(
+      "sanitize",
+      "Hello John at john@test.com",
+      "Hello [PERSON_1] at [EMAIL_1]",
+      [
+        { type: "PERSON", placeholder: "[PERSON_1]" },
+        { type: "EMAIL", placeholder: "[EMAIL_1]" },
+      ],
+      "vault-456",
+      vault,
+    );
+
+    expect(entry.vault).toBeDefined();
+    expect(entry.vault).toHaveLength(2);
+    expect(entry.vault![0].original).toBe("John");
+    expect(entry.vault![1].original).toBe("john@test.com");
+  });
+
+  it("deletes individual entries by id", () => {
+    const history = new History();
+    history.record("sanitize", "a", "b", []);
+    const e2 = history.record("sanitize", "c", "d", []);
+    history.record("sanitize", "e", "f", []);
+
+    expect(history.size).toBe(3);
+    expect(history.deleteById(e2.id)).toBe(true);
+    expect(history.size).toBe(2);
+    expect(history.getById(e2.id)).toBeUndefined();
+  });
+
+  it("returns false when deleting non-existent id", () => {
+    const history = new History();
+    expect(history.deleteById(999)).toBe(false);
+  });
 });

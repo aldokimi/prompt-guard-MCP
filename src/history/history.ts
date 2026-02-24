@@ -7,6 +7,12 @@ export interface HistoryDetection {
   placeholder: string;
 }
 
+export interface VaultSnapshot {
+  placeholder: string;
+  entityType: EntityType;
+  original: string;
+}
+
 export interface HistoryEntry {
   id: number;
   action: HistoryAction;
@@ -16,6 +22,7 @@ export interface HistoryEntry {
   mappingId?: string;
   detectionsCount: number;
   detections: HistoryDetection[];
+  vault?: VaultSnapshot[];
 }
 
 const DEFAULT_MAX_ENTRIES = 500;
@@ -35,6 +42,7 @@ export class History {
     output: string,
     detections: HistoryDetection[],
     mappingId?: string,
+    vault?: VaultSnapshot[],
   ): HistoryEntry {
     if (this.entries.length >= this.maxEntries) {
       this.entries.shift();
@@ -49,6 +57,7 @@ export class History {
       mappingId,
       detectionsCount: detections.length,
       detections,
+      vault,
     };
 
     this.entries.push(entry);
@@ -65,6 +74,13 @@ export class History {
 
   getByAction(action: HistoryAction): HistoryEntry[] {
     return this.entries.filter((e) => e.action === action).reverse();
+  }
+
+  deleteById(id: number): boolean {
+    const idx = this.entries.findIndex((e) => e.id === id);
+    if (idx === -1) return false;
+    this.entries.splice(idx, 1);
+    return true;
   }
 
   clear(): void {

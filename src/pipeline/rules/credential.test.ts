@@ -5,39 +5,41 @@ describe("CredentialDetector", () => {
   const detector = new CredentialDetector();
 
   describe("context-based secrets", () => {
-    it("detects quoted value after 'key:'", () => {
+    it("detects only the quoted value, not the keyword", () => {
       const result = detector.detect('this AWS key: "THIOSKEUY" is for you');
       expect(result.spans).toHaveLength(1);
       expect(result.spans[0].entityType).toBe("CREDENTIAL");
-      expect(result.spans[0].text).toContain("THIOSKEUY");
+      expect(result.spans[0].text).toBe('"THIOSKEUY"');
     });
 
-    it("detects quoted value after 'secret ='", () => {
+    it("does not include 'secret =' in the span", () => {
       const result = detector.detect("my secret = 'abc123xyz789'");
       expect(result.spans).toHaveLength(1);
-      expect(result.spans[0].entityType).toBe("CREDENTIAL");
+      expect(result.spans[0].text).toBe("'abc123xyz789'");
     });
 
-    it("detects unquoted value after 'token:'", () => {
+    it("detects only the unquoted value after 'token:'", () => {
       const result = detector.detect("auth token: xK9mZ2pQ7wR5nL");
       expect(result.spans).toHaveLength(1);
-      expect(result.spans[0].entityType).toBe("CREDENTIAL");
+      expect(result.spans[0].text).toBe("xK9mZ2pQ7wR5nL");
     });
 
-    it("detects 'api_key =' pattern", () => {
+    it("detects only the value in 'api_key =' pattern", () => {
       const result = detector.detect('api_key = "sk_Xk9f3mZpQ7wR2nL5vBcYjA8T"');
       expect(result.spans.length).toBeGreaterThanOrEqual(1);
-      expect(result.spans[0].entityType).toBe("CREDENTIAL");
+      expect(result.spans[0].text).toBe('"sk_Xk9f3mZpQ7wR2nL5vBcYjA8T"');
     });
 
-    it("detects 'client_secret:' pattern", () => {
+    it("detects only the value in 'client_secret:' pattern", () => {
       const result = detector.detect('client_secret: "dGhpcyBpcyBhIHRlc3Q="');
       expect(result.spans.length).toBeGreaterThanOrEqual(1);
+      expect(result.spans[0].text).toBe('"dGhpcyBpcyBhIHRlc3Q="');
     });
 
-    it("detects 'encryption_key is' pattern", () => {
+    it("detects only the value in 'encryption_key is' pattern", () => {
       const result = detector.detect('The encryption_key is "myEncryptionKey123"');
       expect(result.spans.length).toBeGreaterThanOrEqual(1);
+      expect(result.spans[0].text).toBe('"myEncryptionKey123"');
     });
 
     it("ignores short values", () => {
@@ -47,30 +49,30 @@ describe("CredentialDetector", () => {
   });
 
   describe("password detection", () => {
-    it("detects quoted password", () => {
+    it("detects only the quoted value, not the keyword 'password'", () => {
       const result = detector.detect('password: "SuperSecure!123"');
       const pwSpan = result.spans.find((s) => s.entityType === "PASSWORD");
       expect(pwSpan).toBeDefined();
-      expect(pwSpan!.text).toContain("SuperSecure!123");
+      expect(pwSpan!.text).toBe('"SuperSecure!123"');
     });
 
-    it("detects pwd = value", () => {
+    it("detects only the value in pwd = pattern", () => {
       const result = detector.detect("pwd = MyS3cretPwd");
       expect(result.spans).toHaveLength(1);
-      expect(result.spans[0].entityType).toBe("PASSWORD");
+      expect(result.spans[0].text).toBe("MyS3cretPwd");
     });
 
-    it("detects 'passphrase is' pattern", () => {
+    it("detects only the quoted value for passphrase", () => {
       const result = detector.detect('My passphrase is "correct horse battery staple"');
       const pwSpan = result.spans.find((s) => s.entityType === "PASSWORD");
       expect(pwSpan).toBeDefined();
-      expect(pwSpan!.text).toContain("correct horse battery staple");
+      expect(pwSpan!.text).toBe('"correct horse battery staple"');
     });
 
-    it("detects passwd in config", () => {
+    it("detects only the value in passwd config", () => {
       const result = detector.detect("passwd='hunter2'");
       expect(result.spans).toHaveLength(1);
-      expect(result.spans[0].entityType).toBe("PASSWORD");
+      expect(result.spans[0].text).toBe("'hunter2'");
     });
   });
 
@@ -141,19 +143,22 @@ MHQCAQEEIBbz1Qg
   });
 
   describe("hex secrets", () => {
-    it("detects hex-encoded key", () => {
+    it("detects only the hex value, not the keyword", () => {
       const result = detector.detect("hmac: 4a6f686e20446f6520697320612074657374206b657920666f722068");
       expect(result.spans.length).toBeGreaterThanOrEqual(1);
+      expect(result.spans[0].text).toBe("4a6f686e20446f6520697320612074657374206b657920666f722068");
     });
   });
 
   describe("user's original example", () => {
-    it("detects the AWS key from the user's prompt", () => {
+    it("redacts only the value, keeping 'key:' visible", () => {
       const text = 'Hello John , this AWS key: "THIOSKEUY" is for you to your email john@gmail.ocm';
       const result = detector.detect(text);
       const keySpan = result.spans.find((s) => s.text.includes("THIOSKEUY"));
       expect(keySpan).toBeDefined();
       expect(keySpan!.entityType).toBe("CREDENTIAL");
+      expect(keySpan!.text).toBe('"THIOSKEUY"');
+      expect(keySpan!.text).not.toContain("key:");
     });
   });
 });

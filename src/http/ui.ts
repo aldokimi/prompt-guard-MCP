@@ -448,6 +448,63 @@ const HTML = `<!DOCTYPE html>
     word-break: break-word;
     line-height: 1.5;
   }
+
+  .vault-section {
+    margin-top: 0.25rem;
+  }
+
+  .vault-toggle {
+    font-size: 0.75rem;
+    color: #58a6ff;
+    background: none;
+    border: none;
+    cursor: pointer;
+    padding: 0.2rem 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+  }
+
+  .vault-toggle:hover { text-decoration: underline; }
+
+  .vault-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 0.4rem;
+    font-size: 0.75rem;
+    font-family: "SF Mono", "Fira Code", monospace;
+  }
+
+  .vault-table th {
+    text-align: left;
+    padding: 0.3rem 0.5rem;
+    color: #8b949e;
+    border-bottom: 1px solid #21262d;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    font-size: 0.65rem;
+  }
+
+  .vault-table td {
+    padding: 0.3rem 0.5rem;
+    border-bottom: 1px solid #161b22;
+    color: #c9d1d9;
+  }
+
+  .vault-table .original { color: #f85149; }
+
+  .btn-delete-sm {
+    font-size: 0.7rem;
+    padding: 0.2rem 0.6rem;
+    background: transparent;
+    border: 1px solid #da3633;
+    color: #f85149;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .btn-delete-sm:hover { background: #da363333; }
 </style>
 </head>
 <body>
@@ -821,20 +878,67 @@ function renderHistory(entries) {
       return '<span class="tag tag-' + t + '">' + escapeHtml(d.placeholder || d.type) + '</span>';
     }).join("");
 
-    return '<div class="history-card">'
+    let vaultHtml = "";
+    if (e.vault && e.vault.length > 0) {
+      const vaultId = "vault-detail-" + e.id;
+      const rows = e.vault.map(v =>
+        '<tr><td>' + escapeHtml(v.placeholder) + '</td>'
+        + '<td><span class="tag tag-' + v.entityType.toLowerCase() + '">' + escapeHtml(v.entityType) + '</span></td>'
+        + '<td class="original">' + escapeHtml(v.original) + '</td></tr>'
+      ).join("");
+      vaultHtml = '<div class="vault-section">'
+        + '<button class="vault-toggle" onclick="toggleVault(\\'' + vaultId + '\\')">&#128274; Show Vault (' + e.vault.length + ' entries)</button>'
+        + '<div id="' + vaultId + '" style="display:none">'
+        + '<table class="vault-table"><thead><tr><th>Placeholder</th><th>Type</th><th>Original Value</th></tr></thead><tbody>'
+        + rows
+        + '</tbody></table></div></div>';
+    }
+
+    return '<div class="history-card" id="history-card-' + e.id + '">'
       + '<div class="history-card-header">'
       + '<span class="history-action ' + e.action + '">' + e.action + '</span>'
       + '<span class="history-time">' + escapeHtml(time) + '</span>'
       + (e.detectionsCount > 0 ? '<span style="font-size:0.75rem;color:#8b949e">' + e.detectionsCount + ' detection(s)</span>' : '')
       + (e.mappingId ? '<span class="history-vault">&#128274; ' + escapeHtml(e.mappingId.substring(0, 8)) + '...</span>' : '')
+      + '<button class="btn-delete-sm" onclick="deleteHistoryEntry(' + e.id + ')" style="margin-left:auto">Delete</button>'
       + '</div>'
       + '<div class="history-texts">'
       + '<div class="history-text-block"><span class="history-text-label">' + (e.action === "sanitize" ? "Original" : "AI Response") + '</span><div class="history-text-value">' + escapeHtml(inputPreview) + '</div></div>'
       + '<div class="history-text-block"><span class="history-text-label">' + (e.action === "sanitize" ? "Sanitized" : "Restored") + '</span><div class="history-text-value">' + escapeHtml(outputPreview) + '</div></div>'
       + '</div>'
       + (tags ? '<div class="detection-bar">' + tags + '</div>' : '')
+      + vaultHtml
       + '</div>';
   }).join("");
+}
+
+function toggleVault(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const btn = el.previousElementSibling;
+  if (el.style.display === "none") {
+    el.style.display = "block";
+    if (btn) btn.innerHTML = "&#128274; Hide Vault (" + el.querySelectorAll("tr").length + " entries)";
+  } else {
+    el.style.display = "none";
+    if (btn) btn.innerHTML = "&#128274; Show Vault (" + el.querySelectorAll("tr").length + " entries)";
+  }
+}
+
+async function deleteHistoryEntry(id) {
+  try {
+    const res = await fetch("/api/history/" + id, { method: "DELETE" });
+    if (res.ok) {
+      const card = document.getElementById("history-card-" + id);
+      if (card) card.remove();
+      const list = document.getElementById("history-list");
+      if (list && !list.children.length) {
+        list.innerHTML = '<div class="history-empty">No history yet. Sanitize or unsanitize a prompt to get started.</div>';
+      }
+    }
+  } catch (err) {
+    console.error("Failed to delete entry:", err);
+  }
 }
 
 function truncate(str, len) {

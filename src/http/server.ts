@@ -82,6 +82,11 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
           sanitized,
           detections.map((d) => ({ type: d.type, placeholder: d.placeholder })),
           mapping.id,
+          mapping.entries.map((e) => ({
+            placeholder: e.placeholder,
+            entityType: e.entityType,
+            original: e.original,
+          })),
         );
 
         json(res, 200, {
@@ -145,6 +150,11 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
           result.restored,
           result.replacements.map((r) => ({ type: r.entityType as EntityType, placeholder: r.placeholder })),
           mappingId,
+          mapping.entries.map((e) => ({
+            placeholder: e.placeholder,
+            entityType: e.entityType,
+            original: e.original,
+          })),
         );
 
         json(res, 200, result);
@@ -163,6 +173,18 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
       if (url.pathname === "/api/history" && req.method === "DELETE") {
         history.clear();
         json(res, 200, { message: "History cleared." });
+        return;
+      }
+
+      const historyDeleteMatch = url.pathname.match(/^\/api\/history\/(\d+)$/);
+      if (historyDeleteMatch && req.method === "DELETE") {
+        const id = parseInt(historyDeleteMatch[1], 10);
+        const deleted = history.deleteById(id);
+        if (deleted) {
+          json(res, 200, { message: "Entry deleted.", id });
+        } else {
+          json(res, 404, { error: "History entry not found." });
+        }
         return;
       }
 
