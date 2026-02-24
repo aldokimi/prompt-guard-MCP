@@ -829,6 +829,29 @@ document.getElementById("unsanitize-input").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") unsanitizeText();
 });
 
+async function loadVaultEntries() {
+  try {
+    const res = await fetch("/api/history?action=sanitize");
+    const data = await res.json();
+    const entries = data.entries || [];
+    for (const e of entries.reverse()) {
+      if (e.mappingId && e.detectionsCount > 0) {
+        vaultEntries.push({
+          id: e.mappingId,
+          preview: e.input.substring(0, 50) + (e.input.length > 50 ? "..." : ""),
+          count: e.detectionsCount,
+          time: new Date(e.timestamp).toLocaleTimeString(),
+        });
+      }
+    }
+    if (vaultEntries.length > 0) refreshVaultSelect();
+  } catch (err) {
+    console.error("Failed to load vault entries:", err);
+  }
+}
+
+loadVaultEntries();
+
 async function loadHistory() {
   const url = currentFilter === "all" ? "/api/history" : "/api/history?action=" + currentFilter;
   try {
