@@ -43,6 +43,47 @@ const HTML = `<!DOCTYPE html>
     margin-top: 0.5rem;
   }
 
+  .tabs {
+    display: flex;
+    gap: 0;
+    padding: 1rem 2rem 0;
+    max-width: 1400px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .tab-btn {
+    padding: 0.6rem 1.5rem;
+    border: 1px solid #30363d;
+    border-bottom: none;
+    border-radius: 8px 8px 0 0;
+    background: #161b22;
+    color: #8b949e;
+    font-size: 0.85rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .tab-btn:hover { color: #c9d1d9; }
+
+  .tab-btn.active {
+    background: #0f1117;
+    color: #58a6ff;
+    border-color: #58a6ff;
+    border-bottom: 1px solid #0f1117;
+    position: relative;
+    z-index: 1;
+  }
+
+  .tab-content {
+    display: none;
+    flex: 1;
+    flex-direction: column;
+  }
+
+  .tab-content.active { display: flex; }
+
   main {
     flex: 1;
     display: grid;
@@ -104,6 +145,8 @@ const HTML = `<!DOCTYPE html>
     max-width: 1400px;
     width: 100%;
     margin: 0 auto;
+    flex-wrap: wrap;
+    align-items: center;
   }
 
   button {
@@ -127,6 +170,15 @@ const HTML = `<!DOCTYPE html>
 
   .btn-primary:hover { background: #2ea043; }
   .btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .btn-restore {
+    background: #1f6feb;
+    border-color: #388bfd;
+    color: #fff;
+  }
+
+  .btn-restore:hover { background: #388bfd; }
+  .btn-restore:disabled { opacity: 0.5; cursor: not-allowed; }
 
   .btn-secondary {
     background: #21262d;
@@ -162,6 +214,8 @@ const HTML = `<!DOCTYPE html>
   .tag-ssn { background: #f8514933; color: #ff7b72; }
   .tag-credit_card { background: #f8514933; color: #ff7b72; }
   .tag-api_key { background: #da363333; color: #f85149; }
+  .tag-password { background: #da363333; color: #f85149; }
+  .tag-credential { background: #da363333; color: #f85149; }
   .tag-ip_address { background: #d2992233; color: #e3b341; }
   .tag-url { background: #d2992233; color: #e3b341; }
   .tag-person { background: #3fb95033; color: #56d364; }
@@ -197,58 +251,167 @@ const HTML = `<!DOCTYPE html>
     opacity: 1;
     transform: translateY(0);
   }
+
+  .vault-id {
+    font-family: "SF Mono", "Fira Code", monospace;
+    font-size: 0.75rem;
+    color: #8b949e;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 4px;
+    padding: 0.2rem 0.5rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    max-width: 280px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vault-id .lock { color: #56d364; }
+
+  .vault-banner {
+    font-size: 0.8rem;
+    color: #8b949e;
+    padding: 0.5rem 0.75rem;
+    background: #161b22;
+    border: 1px solid #30363d;
+    border-radius: 6px;
+    margin-bottom: 0.5rem;
+  }
+
+  .vault-banner .lock { color: #56d364; margin-right: 0.3rem; }
+
+  select {
+    padding: 0.5rem 0.75rem;
+    border-radius: 6px;
+    border: 1px solid #30363d;
+    background: #161b22;
+    color: #e1e4e8;
+    font-size: 0.85rem;
+    outline: none;
+    cursor: pointer;
+    min-width: 200px;
+  }
+
+  select:focus { border-color: #58a6ff; }
+
+  .flow-arrow {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #8b949e;
+    font-size: 1.2rem;
+  }
+
+  @media (max-width: 768px) {
+    .flow-arrow { transform: rotate(90deg); }
+  }
 </style>
 </head>
 <body>
 
 <header>
   <h1>PromptGuard</h1>
-  <span class="badge">v0.1.0</span>
+  <span class="badge">v0.2.0</span>
 </header>
-<p class="subtitle">Sanitize sensitive data before sending prompts to ChatGPT, Gemini, Claude, or any AI tool.</p>
+<p class="subtitle">Sanitize sensitive data before sending prompts to AI tools, then restore original data in the response.</p>
 
-<main>
-  <div class="panel">
-    <div class="panel-header">
-      <h2>Input</h2>
-      <button class="btn-secondary" onclick="clearInput()">Clear</button>
-    </div>
-    <textarea id="input" placeholder="Paste your prompt here..."></textarea>
-  </div>
-  <div class="panel">
-    <div class="panel-header">
-      <h2>Sanitized Output</h2>
-      <button class="btn-secondary" onclick="copyOutput()">Copy</button>
-    </div>
-    <textarea id="output" readonly placeholder="Sanitized text will appear here..."></textarea>
-  </div>
-</main>
-
-<div class="actions">
-  <button class="btn-primary" id="sanitizeBtn" onclick="sanitize()">Sanitize</button>
-  <button class="btn-secondary" onclick="scan()">Scan Only</button>
-  <span class="status" id="status"></span>
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('sanitize')">Sanitize</button>
+  <button class="tab-btn" onclick="switchTab('unsanitize')">Unsanitize</button>
 </div>
 
-<div class="detections" id="detections"></div>
+<!-- SANITIZE TAB -->
+<div class="tab-content active" id="tab-sanitize">
+  <main>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Original Prompt</h2>
+        <button class="btn-secondary" onclick="clearSanitize()">Clear</button>
+      </div>
+      <textarea id="input" placeholder="Paste your prompt here..."></textarea>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Sanitized Output</h2>
+        <button class="btn-secondary" onclick="copyText('sanitize-output')">Copy</button>
+      </div>
+      <textarea id="sanitize-output" readonly placeholder="Sanitized text will appear here..."></textarea>
+    </div>
+  </main>
+
+  <div class="actions">
+    <button class="btn-primary" id="sanitizeBtn" onclick="sanitize()">Sanitize</button>
+    <button class="btn-secondary" onclick="scan()">Scan Only</button>
+    <span class="status" id="sanitize-status"></span>
+    <span class="vault-id" id="vault-id" style="display:none">
+      <span class="lock">&#128274;</span>
+      <span id="vault-id-text"></span>
+    </span>
+  </div>
+
+  <div class="detections" id="sanitize-detections"></div>
+</div>
+
+<!-- UNSANITIZE TAB -->
+<div class="tab-content" id="tab-unsanitize">
+  <main>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>AI Response (with placeholders)</h2>
+        <button class="btn-secondary" onclick="clearUnsanitize()">Clear</button>
+      </div>
+      <div class="vault-banner">
+        <span class="lock">&#128274;</span>
+        Select the vault entry from your sanitize session, then paste the AI response below.
+      </div>
+      <select id="vault-select">
+        <option value="">-- select a vault entry --</option>
+      </select>
+      <textarea id="unsanitize-input" placeholder="Paste the AI response containing placeholders like [PERSON_1], [EMAIL_1]..."></textarea>
+    </div>
+    <div class="panel">
+      <div class="panel-header">
+        <h2>Restored Output</h2>
+        <button class="btn-secondary" onclick="copyText('unsanitize-output')">Copy</button>
+      </div>
+      <textarea id="unsanitize-output" readonly placeholder="Restored text with original data will appear here..."></textarea>
+    </div>
+  </main>
+
+  <div class="actions">
+    <button class="btn-restore" id="unsanitizeBtn" onclick="unsanitizeText()">Restore Original Data</button>
+    <span class="status" id="unsanitize-status"></span>
+  </div>
+
+  <div class="detections" id="unsanitize-detections"></div>
+</div>
 
 <div class="toast" id="toast">Copied to clipboard</div>
 
 <script>
-const input = document.getElementById("input");
-const output = document.getElementById("output");
-const status = document.getElementById("status");
-const detections = document.getElementById("detections");
-const toast = document.getElementById("toast");
-const sanitizeBtn = document.getElementById("sanitizeBtn");
+const vaultEntries = [];
+
+function switchTab(tab) {
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  document.querySelectorAll(".tab-content").forEach(c => c.classList.remove("active"));
+  document.getElementById("tab-" + tab).classList.add("active");
+  document.querySelector('[onclick="switchTab(\\'' + tab + '\\')"]').classList.add("active");
+}
 
 async function sanitize() {
+  const input = document.getElementById("input");
+  const output = document.getElementById("sanitize-output");
+  const status = document.getElementById("sanitize-status");
+  const btn = document.getElementById("sanitizeBtn");
   const text = input.value.trim();
   if (!text) return;
 
   status.textContent = "Sanitizing...";
   status.className = "status scanning";
-  sanitizeBtn.disabled = true;
+  btn.disabled = true;
 
   try {
     const res = await fetch("/api/sanitize", {
@@ -264,16 +427,33 @@ async function sanitize() {
       : data.detectionsCount + " item(s) redacted.";
     status.className = "status success";
 
-    renderDetections(data.detections || []);
+    if (data.mappingId) {
+      const vaultIdEl = document.getElementById("vault-id");
+      const vaultIdText = document.getElementById("vault-id-text");
+      vaultIdEl.style.display = "inline-flex";
+      vaultIdText.textContent = data.mappingId;
+
+      vaultEntries.push({
+        id: data.mappingId,
+        preview: text.substring(0, 50) + (text.length > 50 ? "..." : ""),
+        count: data.detectionsCount,
+        time: new Date().toLocaleTimeString(),
+      });
+      refreshVaultSelect();
+    }
+
+    renderDetections(data.detections || [], "sanitize-detections");
   } catch (err) {
     status.textContent = "Error: " + err.message;
     status.className = "status";
   } finally {
-    sanitizeBtn.disabled = false;
+    btn.disabled = false;
   }
 }
 
 async function scan() {
+  const input = document.getElementById("input");
+  const status = document.getElementById("sanitize-status");
   const text = input.value.trim();
   if (!text) return;
 
@@ -293,16 +473,91 @@ async function scan() {
       : data.totalDetections + " item(s) detected (not redacted).";
     status.className = "status success";
 
-    renderDetections(data.detections || []);
+    renderDetections(data.detections || [], "sanitize-detections");
   } catch (err) {
     status.textContent = "Error: " + err.message;
     status.className = "status";
   }
 }
 
-function renderDetections(items) {
+async function unsanitizeText() {
+  const input = document.getElementById("unsanitize-input");
+  const output = document.getElementById("unsanitize-output");
+  const status = document.getElementById("unsanitize-status");
+  const select = document.getElementById("vault-select");
+  const btn = document.getElementById("unsanitizeBtn");
+
+  const text = input.value.trim();
+  const mappingId = select.value;
+
+  if (!text) {
+    status.textContent = "Please paste the AI response first.";
+    status.className = "status";
+    return;
+  }
+  if (!mappingId) {
+    status.textContent = "Please select a vault entry.";
+    status.className = "status";
+    return;
+  }
+
+  status.textContent = "Restoring...";
+  status.className = "status scanning";
+  btn.disabled = true;
+
+  try {
+    const res = await fetch("/api/unsanitize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, mappingId }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json();
+      throw new Error(err.error || "Request failed");
+    }
+
+    const data = await res.json();
+
+    output.value = data.restored;
+    status.textContent = data.replacementsCount === 0
+      ? "No placeholders found to replace."
+      : data.replacementsCount + " placeholder(s) restored.";
+    status.className = "status success";
+
+    if (data.replacements && data.replacements.length > 0) {
+      const items = data.replacements.map(r => ({
+        type: r.entityType,
+        placeholder: r.placeholder,
+      }));
+      renderDetections(items, "unsanitize-detections");
+    }
+  } catch (err) {
+    status.textContent = "Error: " + err.message;
+    status.className = "status";
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+function refreshVaultSelect() {
+  const select = document.getElementById("vault-select");
+  select.innerHTML = '<option value="">-- select a vault entry --</option>';
+  for (const entry of vaultEntries) {
+    const opt = document.createElement("option");
+    opt.value = entry.id;
+    opt.textContent = "[" + entry.time + "] " + entry.count + " items - " + entry.preview;
+    select.appendChild(opt);
+  }
+  if (vaultEntries.length > 0) {
+    select.value = vaultEntries[vaultEntries.length - 1].id;
+  }
+}
+
+function renderDetections(items, containerId) {
+  const container = document.getElementById(containerId);
   if (!items.length) {
-    detections.innerHTML = "";
+    container.innerHTML = "";
     return;
   }
   const html = '<div class="detection-bar">' +
@@ -312,7 +567,7 @@ function renderDetections(items) {
       return '<span class="tag tag-' + t + '">' + escapeHtml(label) + '</span>';
     }).join("") +
     "</div>";
-  detections.innerHTML = html;
+  container.innerHTML = html;
 }
 
 function escapeHtml(s) {
@@ -321,24 +576,37 @@ function escapeHtml(s) {
   return d.innerHTML;
 }
 
-function copyOutput() {
-  const text = output.value;
+function copyText(elemId) {
+  const text = document.getElementById(elemId).value;
   if (!text) return;
   navigator.clipboard.writeText(text).then(() => {
+    const toast = document.getElementById("toast");
     toast.classList.add("show");
     setTimeout(() => toast.classList.remove("show"), 2000);
   });
 }
 
-function clearInput() {
-  input.value = "";
-  output.value = "";
-  status.textContent = "";
-  detections.innerHTML = "";
+function clearSanitize() {
+  document.getElementById("input").value = "";
+  document.getElementById("sanitize-output").value = "";
+  document.getElementById("sanitize-status").textContent = "";
+  document.getElementById("sanitize-detections").innerHTML = "";
+  document.getElementById("vault-id").style.display = "none";
 }
 
-input.addEventListener("keydown", (e) => {
+function clearUnsanitize() {
+  document.getElementById("unsanitize-input").value = "";
+  document.getElementById("unsanitize-output").value = "";
+  document.getElementById("unsanitize-status").textContent = "";
+  document.getElementById("unsanitize-detections").innerHTML = "";
+}
+
+document.getElementById("input").addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter") sanitize();
+});
+
+document.getElementById("unsanitize-input").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") unsanitizeText();
 });
 </script>
 

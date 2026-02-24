@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import type { Pipeline } from "../pipeline/pipeline.js";
 import type { Mapper } from "../redactor/mapper.js";
 import { redact } from "../redactor/redactor.js";
+import { unsanitize } from "../redactor/unsanitize.js";
 import type { EntityType } from "../types.js";
 import { serveWebUI } from "./ui.js";
 
@@ -106,6 +107,27 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
         return;
       }
 
+      if (url.pathname === "/api/unsanitize" && req.method === "POST") {
+        const body = JSON.parse(await parseBody(req));
+        const { text, mappingId } = body;
+        if (typeof text !== "string" || typeof mappingId !== "string") {
+          json(res, 400, { error: "Missing required fields: text, mappingId" });
+          return;
+        }
+
+        const mapping = mapper.getMapping(mappingId);
+        if (!mapping) {
+          json(res, 404, {
+            error: "Mapping not found or expired. The vault entry may have been evicted.",
+          });
+          return;
+        }
+
+        const result = unsanitize(text, mapping);
+        json(res, 200, result);
+        return;
+      }
+
       if (url.pathname === "/api/health" && req.method === "GET") {
         json(res, 200, { status: "ok", version: "0.1.0" });
         return;
@@ -126,6 +148,7 @@ export function startHttpServer(pipeline: Pipeline, mapper: Mapper, port: number
     console.log(`PromptGuard HTTP server running at http://localhost:${port}`);
     console.log(`  Web UI:      http://localhost:${port}/`);
     console.log(`  API:         http://localhost:${port}/api/sanitize`);
+    console.log(`               http://localhost:${port}/api/unsanitize`);
     console.log(`               http://localhost:${port}/api/scan`);
     console.log(`               http://localhost:${port}/api/health`);
   });

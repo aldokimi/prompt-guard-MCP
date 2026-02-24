@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { registerSanitizeTool } from "./tools/sanitize.js";
 import { registerScanTool } from "./tools/scan.js";
+import { registerUnsanitizeTool } from "./tools/unsanitize.js";
 import { loadConfig } from "./config/loader.js";
 import { Pipeline } from "./pipeline/pipeline.js";
 import { Mapper } from "./redactor/mapper.js";
@@ -29,6 +30,7 @@ if (mode === "http") {
 
   registerSanitizeTool(server, pipeline, mapper);
   registerScanTool(server, pipeline);
+  registerUnsanitizeTool(server, mapper);
 
   const transport = new StdioServerTransport();
   server.connect(transport).catch((err) => {
