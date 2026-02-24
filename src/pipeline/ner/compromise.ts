@@ -20,6 +20,7 @@ export class CompromiseDetector implements Detector {
   detect(text: string): DetectionResult {
     const doc = nlp(text);
     const spans: Span[] = [];
+    const usedOffsets = new Set<number>();
 
     for (const mapping of NER_MAPPINGS) {
       const matches = doc.match(`#${mapping.tag}+`);
@@ -28,13 +29,20 @@ export class CompromiseDetector implements Detector {
         const matched = (m as any).text() as string;
         if (!matched || matched.length < 2) return;
 
-        const offset = text.indexOf(matched);
-        if (offset === -1) return;
-
-        // Skip single lowercase words -- likely false positives
         if (matched.split(/\s+/).length === 1 && matched[0] === matched[0].toLowerCase()) {
           return;
         }
+
+        // Search from successive positions to handle duplicate entity text
+        let searchFrom = 0;
+        let offset = text.indexOf(matched, searchFrom);
+        while (offset !== -1 && usedOffsets.has(offset)) {
+          searchFrom = offset + 1;
+          offset = text.indexOf(matched, searchFrom);
+        }
+        if (offset === -1) return;
+
+        usedOffsets.add(offset);
 
         spans.push({
           start: offset,

@@ -50,11 +50,9 @@ export function registerSanitizeTool(
               sanitized,
               mappingId: mapping.id,
               detectionsCount: spans.length,
-              detections: spans.map((s) => ({
+              detections: spans.map((s, i) => ({
                 type: s.entityType,
-                placeholder: mapping.entries.find(
-                  (e) => e.original === s.text,
-                )?.placeholder,
+                placeholder: mapping.entries[i]?.placeholder,
               })),
             }, null, 2),
           },

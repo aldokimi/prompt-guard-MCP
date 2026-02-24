@@ -26,7 +26,7 @@ export class UrlDetector implements Detector {
     const spans: Span[] = [];
 
     for (const match of text.matchAll(URL_RE)) {
-      const raw = match[0];
+      const raw = match[0].replace(/[.,;:!?)]+$/, "");
       const domain = extractDomain(raw);
 
       const isPublic = PUBLIC_DOMAINS.has(domain);

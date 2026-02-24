@@ -1,6 +1,6 @@
 # PromptGuard MCP
 
-An MCP (Model Context Protocol) server that sanitizes sensitive data from prompts before they reach external AI tools. Employees can safely use their favorite AI assistants without leaking PII, credentials, or internal data.
+An MCP server and HTTP API that sanitizes sensitive data from prompts before they reach external AI tools. Employees can safely use ChatGPT, Gemini, Claude, or any AI assistant without leaking PII, credentials, or internal data.
 
 ## What It Does
 
@@ -17,6 +17,50 @@ Our AWS key is AKIAIOSFODNN7EXAMPLE. Deploy to https://internal.acme.net/api
 Contact [PERSON_1] at [EMAIL_1] or call [PHONE_1].
 Our AWS key is [API_KEY_1]. Deploy to [URL_1]
 ```
+
+## Two Ways to Use
+
+### 1. MCP Mode (for MCP-compatible tools)
+
+Runs as a stdio MCP server for tools like **Cursor** and **Claude Desktop**.
+
+```bash
+# Default mode
+node dist/index.js
+```
+
+### 2. HTTP Mode (for ChatGPT, Gemini, and any AI tool)
+
+Runs a REST API server with a built-in web UI. Employees open the web page, paste their prompt, click Sanitize, then copy the safe version into any AI tool.
+
+```bash
+# Start HTTP server on port 3420
+node dist/index.js --mode http
+
+# Or use a custom port
+node dist/index.js --mode http --port 8080
+```
+
+Then open `http://localhost:3420` in your browser.
+
+#### REST API Endpoints
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/api/sanitize` | Sanitize text, returns redacted version with placeholders |
+| `POST` | `/api/scan` | Scan for sensitive data without redacting (preview mode) |
+| `GET` | `/api/health` | Health check |
+| `GET` | `/` | Web UI for paste-sanitize-copy workflow |
+
+**Example:**
+
+```bash
+curl -X POST http://localhost:3420/api/sanitize \
+  -H "Content-Type: application/json" \
+  -d '{"text": "Email john@acme.com for the API key AKIAIOSFODNN7EXAMPLE"}'
+```
+
+The HTTP API supports CORS, so it can be called from browser extensions, internal portals, or any frontend.
 
 ## Detected Entity Types
 
@@ -36,9 +80,11 @@ npm install
 npm run build
 ```
 
-## Usage with Cursor
+## Integration
 
-Add to your Cursor MCP settings (`.cursor/mcp.json`):
+### Cursor
+
+Add to `.cursor/mcp.json`:
 
 ```json
 {
@@ -51,9 +97,9 @@ Add to your Cursor MCP settings (`.cursor/mcp.json`):
 }
 ```
 
-## Usage with Claude Desktop
+### Claude Desktop
 
-Add to your Claude Desktop config (`claude_desktop_config.json`):
+Add to `claude_desktop_config.json`:
 
 ```json
 {
@@ -64,6 +110,25 @@ Add to your Claude Desktop config (`claude_desktop_config.json`):
     }
   }
 }
+```
+
+### ChatGPT / Gemini / Any AI Tool
+
+Start the HTTP server and use the web UI or REST API:
+
+```bash
+npm run start:http
+# Open http://localhost:3420
+```
+
+Workflow: paste your prompt in the web UI, click **Sanitize**, then copy the clean version into ChatGPT, Gemini, or any tool.
+
+For programmatic integrations, call the API directly:
+
+```bash
+curl -X POST http://localhost:3420/api/sanitize \
+  -H "Content-Type: application/json" \
+  -d '{"text": "your prompt"}'
 ```
 
 ## MCP Tools
@@ -144,8 +209,11 @@ allowlist:
 ## Development
 
 ```bash
-# Run in development mode
+# MCP mode (stdio, for Cursor/Claude Desktop)
 npm run dev
+
+# HTTP mode (REST API + web UI, for ChatGPT/Gemini/any tool)
+npm run dev:http
 
 # Run tests
 npm test
@@ -164,11 +232,14 @@ npm run build
 
 ```
 src/
-  index.ts                    # MCP server entry point
+  index.ts                    # Entry point (--mode stdio | http)
   types.ts                    # Shared type definitions
   tools/
-    sanitize.ts               # sanitize tool handler
-    scan.ts                   # scan tool handler
+    sanitize.ts               # MCP sanitize tool handler
+    scan.ts                   # MCP scan tool handler
+  http/
+    server.ts                 # HTTP server with REST API endpoints
+    ui.ts                     # Built-in web UI (single-page app)
   pipeline/
     detector.ts               # Detector interface
     aggregator.ts             # Span merging and allowlist filtering
@@ -180,7 +251,7 @@ src/
       compromise.ts           # NLP-based entity detection
   redactor/
     redactor.ts               # Replaces spans with placeholders
-    mapper.ts                 # Stores placeholder-to-original mappings
+    mapper.ts                 # Stores placeholder-to-original mappings (TTL-evicted)
   config/
     schema.ts                 # Zod config validation
     loader.ts                 # YAML/JSON config loader
@@ -188,4 +259,4 @@ src/
 
 ## License
 
-MIT
+Apache-2.0

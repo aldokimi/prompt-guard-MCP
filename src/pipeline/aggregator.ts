@@ -1,8 +1,9 @@
 import type { Span } from "../types.js";
 
 /**
- * Merges overlapping spans, keeping the one with higher confidence.
- * Spans are sorted by start position, then by length (longer first).
+ * Merges overlapping spans. When spans overlap, the result keeps the
+ * widest boundaries and uses the entity type / metadata from the
+ * highest-confidence detection.
  */
 export function aggregateSpans(spans: Span[]): Span[] {
   if (spans.length === 0) return [];
@@ -19,9 +20,17 @@ export function aggregateSpans(spans: Span[]): Span[] {
     const last = merged[merged.length - 1];
 
     if (current.start < last.end) {
-      if (current.confidence > last.confidence) {
-        merged[merged.length - 1] = current;
-      }
+      // Overlapping: keep widest boundaries, prefer higher confidence metadata
+      const mergedStart = Math.min(last.start, current.start);
+      const mergedEnd = Math.max(last.end, current.end);
+      const winner = current.confidence > last.confidence ? current : last;
+
+      merged[merged.length - 1] = {
+        ...winner,
+        start: mergedStart,
+        end: mergedEnd,
+        text: winner.text,
+      };
     } else {
       merged.push(current);
     }
