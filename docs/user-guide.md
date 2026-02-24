@@ -14,14 +14,19 @@ This guide covers everything you need to install, configure, and use PromptGuard
   - [Firefox Installation](#firefox-installation)
   - [Extension Settings](#extension-settings)
 - [Web UI](#web-ui)
+  - [Sanitize Tab](#sanitize-tab)
+  - [Unsanitize Tab](#unsanitize-tab)
+  - [History Tab](#history-tab)
 - [MCP Server](#mcp-server)
   - [Cursor](#cursor)
   - [Claude Desktop](#claude-desktop)
+- [Sessions and Privacy](#sessions-and-privacy)
 - [Configuration](#configuration)
   - [Config File Locations](#config-file-locations)
   - [Detectors](#detectors)
   - [Custom Rules](#custom-rules)
   - [Allowlist](#allowlist)
+  - [Organization Branding](#organization-branding)
 
 ---
 
@@ -133,24 +138,47 @@ Click the PromptGuard icon in your browser toolbar to open settings:
 
 ## Web UI
 
-The built-in web UI provides a paste-sanitize-copy workflow for any AI tool.
+The built-in web UI provides a three-tab workflow: **Sanitize**, **Unsanitize**, and **History**.
 
-1. Start the HTTP server: `npm run start:http`
-2. Open `http://localhost:3420` in your browser
-3. Paste your prompt in the left panel
-4. Click **Sanitize**
-5. Copy the clean text from the right panel
-6. Paste into ChatGPT, Gemini, or any AI tool
+Start the server and open `http://localhost:3420` in your browser.
 
-The web UI also supports **Scan Only** mode, which shows detected entities without redacting them.
+### Sanitize Tab
 
-Keyboard shortcut: `Ctrl+Enter` (or `Cmd+Enter` on Mac) triggers sanitize.
+1. Paste your prompt in the **Original Prompt** panel
+2. Click **Sanitize** (or press `Ctrl+Enter`)
+3. Copy the sanitized text from the **Sanitized Output** panel
+4. Paste into ChatGPT, Gemini, or any AI tool
+
+The sanitized output includes an instruction appended at the end telling the AI to preserve placeholders, so you can unsanitize the response later.
+
+**Scan Only** mode shows detected entities without redacting them.
+
+### Unsanitize Tab
+
+After receiving a response from the AI:
+
+1. Switch to the **Unsanitize** tab
+2. Select the vault entry (mapping) that corresponds to the original sanitized prompt from the dropdown
+3. Paste the AI's response into the input field
+4. Click **Unsanitize**
+5. The placeholders (`[PERSON_1]`, `[EMAIL_1]`, etc.) are replaced with the original values
+
+Vault entries persist across page refreshes as long as the session is active.
+
+### History Tab
+
+The history tab shows a chronological log of all sanitize and unsanitize operations:
+
+- Filter by **All**, **Sanitize**, or **Unsanitize** actions
+- Each entry shows the original input, output, detected entity types, and a truncated vault ID
+- Click **Show Vault** on any entry to reveal the full placeholder-to-original mapping table
+- Delete individual entries or clear all history
 
 ---
 
 ## MCP Server
 
-PromptGuard runs as a stdio MCP server for tools that support the Model Context Protocol.
+PromptGuard runs as a stdio MCP server for tools that support the Model Context Protocol. Three tools are available: `sanitize`, `scan`, and `unsanitize`.
 
 ### Cursor
 
@@ -184,6 +212,20 @@ Add to `claude_desktop_config.json`:
 
 ---
 
+## Sessions and Privacy
+
+When running in HTTP mode, PromptGuard assigns each browser a **private session** via an HttpOnly cookie (`pg_session`). This ensures:
+
+- Your vault mappings (placeholder-to-original data) are only accessible to your session
+- Your history entries are isolated from other users
+- Other users on the same server cannot see or access your sensitive data
+
+Sessions expire after **4 hours** of inactivity. The server is capped at 500 concurrent sessions.
+
+The header displays a green dot with "Private session" to confirm isolation is active.
+
+---
+
 ## Configuration
 
 PromptGuard is configured via a YAML or JSON file. All settings are optional -- sensible defaults are used when no config file is found.
@@ -209,10 +251,13 @@ enabledDetectors:
   - ssn
   - creditCard
   - apiKey
+  - credential     # Passwords, connection strings, JWTs, private keys (context-based)
   - ipAddress
   - url
-  - ner          # NLP-based: person names, organizations, locations
+  - ner            # NLP-based: person names, organizations, locations
 ```
+
+The `ner` detector uses the [compromise](https://github.com/spencermountain/compromise) NLP library to identify person names, organizations, and locations. It runs entirely locally -- no data is sent to external services. It includes built-in suppression for ~150 common tech acronyms (e.g., API, AWS, JWT) to avoid false positives. See the [Developer Guide](developer-guide.md#nlp-detection-ner) for technical details.
 
 Remove entries to disable specific detectors. For example, to only detect credentials and PII:
 
@@ -223,6 +268,7 @@ enabledDetectors:
   - ssn
   - creditCard
   - apiKey
+  - credential
 ```
 
 ### Custom Rules
@@ -248,7 +294,7 @@ customRules:
 Each rule requires:
 - `name`: A descriptive label
 - `pattern`: A JavaScript-compatible regex pattern
-- `entityType`: One of `EMAIL`, `PHONE`, `SSN`, `CREDIT_CARD`, `API_KEY`, `IP_ADDRESS`, `URL`, `PERSON`, `ORGANIZATION`, `LOCATION`, or `CUSTOM`
+- `entityType`: One of `EMAIL`, `PHONE`, `SSN`, `CREDIT_CARD`, `API_KEY`, `PASSWORD`, `CREDENTIAL`, `IP_ADDRESS`, `URL`, `PERSON`, `ORGANIZATION`, `LOCATION`, or `CUSTOM`
 
 Optional:
 - `flags`: Regex flags (default: `"g"`)
@@ -265,3 +311,13 @@ allowlist:
 ```
 
 Matching is case-insensitive.
+
+### Organization Branding
+
+Display your organization's logo alongside the PromptGuard title in the Web UI header:
+
+```yaml
+organizationProfileLogo: "/path/to/your/company-logo.png"
+```
+
+Supported formats: PNG, SVG, JPG, GIF, WebP. The path can be absolute or relative to the working directory. When set, the logo appears to the left of "PromptGuard", separated by a subtle vertical divider.
